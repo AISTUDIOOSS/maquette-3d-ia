@@ -27,7 +27,7 @@ case $OS in mac) PROFILS=("$HOME/.zprofile" "$HOME/.zshrc") ;; *) PROFILS=("$HOM
 for f in "${PROFILS[@]}"; do
   grep -q 'maquette-3d-ia' "$f" 2>/dev/null || printf '\nexport PATH="$HOME/.local/bin:$PATH"  # maquette-3d-ia\n' >> "$f"
 done
-TMPD=$(mktemp -d); trap 'rm -rf "$TMPD"' EXIT
+TMPD=$(mktemp -d); trap 'rm -rf "$TMPD" 2>/dev/null || true' EXIT
 if command -v node >/dev/null && command -v npx >/dev/null; then ok "node déjà là ($(node -v))"
 else
   case $OS in mac) PAQ="darwin-$ARCH.tar.gz" ;; linux) PAQ="linux-$ARCH.tar.gz" ;; win) PAQ="win-x64.zip" ;; esac
