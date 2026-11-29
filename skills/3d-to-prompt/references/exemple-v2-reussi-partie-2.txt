@@ -1,0 +1,12 @@
+@video1 is a rough 3D blockout, only a guide for camera path, framing, the cut at 5 s and where the two jets fly. Its grey boxy canyon walls, flat lighting and toy-like jets are placeholders: do not copy their look. Rebuild everything as real footage.
+@image1: the real fighter jet. Grey twin-tail jet, matte grey paint, no markings, no numbers, no text.
+@image2: the pilot, white helmet and dark visor.
+
+Story: real behind-the-scenes footage from an aerial film shoot. Two fighter jets fly a low, fast pass through a narrow desert canyon in the American Southwest at golden hour. One camera is mounted inside the lead jet's cockpit, another is on the canyon floor.
+
+0–5 s: camera mounted in the lead jet's cockpit, just behind and above the pilot's right shoulder, looking forward through the canopy. We see the back of the pilot's white helmet, the pilot's gloved hand on the stick, the instrument panel, and through the canopy glass the canyon rushing toward us as in @video1. Only the lead jet: no other aircraft in view. The camera vibrates with the airframe, sun flares sweep across the canopy glass, the helmet moves slightly with the bank.
+5–10 s: cut. Camera on a tripod on the canyon floor, looking up the canyon toward the jets as in @video1. The two jets come in low and fast, grow in the frame and roar right over the camera, then disappear behind it. The camera shakes from the blast, dust and small pebbles kick up from the ground, the operator pans late trying to follow them.
+
+The canyon is real: red and orange sandstone with horizontal rock layers, crumbling ledges, cracks, fallen boulders, dust and dry bushes on the floor, walls that curve and overhang irregularly, never smooth or straight. Low warm sun, deep blue shadows in the canyon, dust in the air. The jets have real metal weight: small wobbles, wing flex, not perfectly synced with each other.
+
+Look: 35mm film footage, natural motion blur, slight focus breathing, fine grain. No CG, no game look.

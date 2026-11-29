@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="fr" data-resolution="landscape">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+    </script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #d9c6ad; }
+      #root { position: relative; width: 100%; height: 100%; }
+      #three-layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-no-timeline data-start="0" data-duration="20" data-width="1920" data-height="1080">
+      <canvas id="three-layer"></canvas>
+    </div>
+    <script type="module">
+      import * as THREE from "three";
+
+      // PREVIZ v2 : deux jets génériques au ras d'un canyon. 20 s, 4 plans de 5 s.
+      // 1. hélico, longue focale  2. poursuite (caméra en retard, ressort)
+      // 3. cockpit par-dessus l'épaule du pilote, regard vers l'avant  4. caméra au sol, passage sur le côté, ressource après
+      // v2 : parois continues et lisses (plus de boîtes), bruit sur trajectoires / vitesse / altitude,
+      //      caméras en retard, vrai jet attaché, soleil derrière la caméra au plan 4, pas de bascule au zénith.
+      const DEPTH = false; // true = version carte de profondeur (gris)
+      const W = 1920, H = 1080, DUR = 20;
+      const CUTS = [5, 10, 15];
+      const SPEED = 150; // m/s
+
+      const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("three-layer"), antialias: true });
+      renderer.setSize(W, H, false);
+      renderer.setPixelRatio(1);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+
+      const scene = new THREE.Scene();
+      const HAZE = 0xd8c4ab;
+      scene.background = new THREE.Color(0xa9c3d6);
+      scene.fog = new THREE.Fog(HAZE, 300, 2800);
+      const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 6000);
+
+      scene.add(new THREE.HemisphereLight(0xd6e4ef, 0xc08a60, 1.6));
+      const bounce = new THREE.DirectionalLight(0xe0a878, 1.1); bounce.position.set(0.3, -1, 0.2); scene.add(bounce); // lumière renvoyée par la roche
+      const sun = new THREE.DirectionalLight(0xfff0dc, 2.2);
+      sun.position.set(-0.8, 1.3, -0.3).multiplyScalar(100); // haut, côté gauche, légèrement vers l'avant de la course
+      scene.add(sun);
+
+      // ---------- BRUIT (valeur 1D, lisse, aléatoire) ----------
+      const hash = (n, sd) => { const x = Math.sin(n * 127.1 + sd * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+      const vnoise = (x, sd) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return hash(i, sd) * (1 - u) + hash(i + 1, sd) * u; };
+      const vn2 = (x, y, sd) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), w = fy * fy * (3 - 2 * fy); const h = (a, b) => hash(a * 57.3 + b * 113.1, sd); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - w) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * w; };
+      const rock = (s, y) => 0.55 * vn2(s / 18, y / 9, 3) + 0.3 * vn2(s / 6, y / 3.5, 9) + 0.15 * vn2(s / 2, y / 1.5, 17);
+      const fbm = (x, sd) => vnoise(x, sd) * 0.6 + vnoise(x * 2.13 + 5.1, sd + 7) * 0.28 + vnoise(x * 4.37 + 11.3, sd + 13) * 0.12;
+
+      const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+      const lerp = (a, b, k) => a + (b - a) * k;
+      const clamp01 = (x) => Math.min(Math.max(x, 0), 1);
+      const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+
+      // ---------- TRACÉ DU CANYON (axe -Z) ----------
+      const cx = (s) => 38 * Math.sin(s / 420) + 16 * Math.sin(s / 165 + 1.2);
+      const cxD2 = (s) => -38 / (420 * 420) * Math.sin(s / 420) - 16 / (165 * 165) * Math.sin(s / 165 + 1.2);
+      const halfW = (s) => 46 + 12 * Math.sin(s / 310 + 0.5);
+
+      // ---------- DÉCOR : sol + deux parois continues ----------
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 5600), new THREE.MeshLambertMaterial({ color: 0xc89c70 }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(0, 0, -2300);
+      scene.add(floor);
+
+      const cA = new THREE.Color(0xa65a3b), cB = new THREE.Color(0xc27c52), cTop = new THREE.Color(0xcf9f70);
+      function buildWall(side) {
+        const s0 = -500, s1 = 3900, ds = 2;
+        const cols = Math.round((s1 - s0) / ds) + 1;
+        const fr = Array.from({ length: 41 }, (_, k) => k / 40);
+        const plateau = [8, 40, 140, 400, 1000];
+        const rows = fr.length + plateau.length;
+        const pos = new Float32Array(cols * rows * 3), col = new Float32Array(cols * rows * 3);
+        const c = new THREE.Color();
+        for (let i = 0; i < cols; i++) {
+          const s = s0 + i * ds;
+          const Hw = 125 + 22 * fbm(s / 260, 41 + side * 3);
+          const base = halfW(s);
+          for (let j = 0; j < rows; j++) {
+            let y, d;
+            if (j < fr.length) {
+              y = fr[j] * Hw;
+              d = base + y * 0.06 + 1.6 * fbm(s / 160, 21 + side) + 0.35 * fbm(s / 50 + y / 60, 31 + side) + 0.5 * Math.round(y / 14);
+              if (fr[j] > 0.9) d += (fr[j] - 0.9) * 8; // arête légèrement arrondie
+              const band = 0.5 + 0.5 * Math.sin(y / 9 + 0.15 * fbm(s / 300, 51));
+              c.copy(cA).lerp(cB, band); c.multiplyScalar(0.9 + 0.22 * rock(s, y));
+            } else {
+              const k = j - fr.length;
+              y = Hw + 1.5 * fbm(s / 80 + k, 61);
+              d = base + Hw * 0.08 + 1.5 + plateau[k];
+              c.copy(cTop);
+            }
+            const o = (i * rows + j) * 3;
+            pos[o] = cx(s) + side * d; pos[o + 1] = y; pos[o + 2] = -s;
+            col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b;
+          }
+        }
+        const idx = [];
+        for (let i = 0; i < cols - 1; i++) for (let j = 0; j < rows - 1; j++) {
+          const a = i * rows + j, b = (i + 1) * rows + j;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+        scene.add(m);
+      }
+      buildWall(-1);
+      buildWall(1);
+
+      // ---------- JET GÉNÉRIQUE (nez vers +Z local), pièces toutes attachées ----------
+      const skin = new THREE.MeshStandardMaterial({ color: 0x7f8891, roughness: 0.6, metalness: 0.05, side: THREE.DoubleSide });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x3c4249, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide });
+      const black = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.8, side: THREE.DoubleSide });
+      const glass = new THREE.MeshStandardMaterial({ color: 0x9fb4c4, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
+      const suit = new THREE.MeshStandardMaterial({ color: 0x5d6748, roughness: 0.9 });
+      const helmetM = new THREE.MeshStandardMaterial({ color: 0xdcdcd6, roughness: 0.45 });
+      const flat = (color) => new THREE.MeshBasicMaterial({ color });
+
+      // aile/empennage plat : contour (x = envergure, y = position avant/arrière), extrudé vers le bas
+      function plate(pts, th, mtl, mirror) {
+        const sh = new THREE.Shape();
+        sh.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length; k++) sh.lineTo(pts[k][0], pts[k][1]);
+        sh.closePath();
+        const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: true, bevelThickness: th * 0.4, bevelSize: th * 0.4, bevelSegments: 1 }), mtl);
+        m.rotation.x = Math.PI / 2; // contour y -> z (avant), extrusion vers -y
+        if (mirror) m.scale.x = -1;
+        return m;
+      }
+      function makeJet() {
+        const g = new THREE.Group();
+        // fuselage tourné : profil (rayon, z)
+        const prof = [[0.01, -7.6], [0.7, -7.5], [0.82, -6.6], [0.98, -4.5], [1.08, -1.5], [1.08, 1.0], [1.0, 3.0], [0.86, 4.8], [0.66, 6.4], [0.42, 7.7], [0.2, 8.7], [0.02, 9.4]];
+        const fus = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([r, z]) => new THREE.Vector2(r, z)), 28), skin);
+        fus.rotation.x = Math.PI / 2;
+        fus.scale.set(1.12, 1, 0.88); // section ovale (x large, y aplati après rotation)
+        g.add(fus);
+        // dos (bosse derrière la verrière)
+        const spine = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), skin);
+        spine.scale.set(0.55, 0.45, 3.6);
+        spine.position.set(0, 0.62, -1.4);
+        g.add(spine);
+        // ailes trapèze + extensions d'emplanture (attachées dans le fuselage)
+        for (const mir of [false, true]) {
+          g.add(Object.assign(plate([[0.7, 2.2], [6.6, -2.7], [6.6, -3.6], [0.7, -4.6]], 0.14, skin, mir), {}));
+          const lerx = plate([[0.6, 5.0], [1.55, 1.6], [1.4, -0.5], [0.6, -0.5]], 0.1, skin, mir);
+          g.add(lerx);
+          // stabilisateurs
+          const st = plate([[0.6, -4.9], [3.7, -6.5], [3.7, -7.2], [0.6, -7.5]], 0.1, skin, mir);
+          st.position.y = 0.05;
+          g.add(st);
+        }
+        g.children.forEach((m) => { if (m.geometry && m.geometry.type === "ExtrudeGeometry") m.position.y += 0.0; });
+        // dérives jumelles inclinées, posées sur le dos
+        for (const sx of [-1, 1]) {
+          const ts = new THREE.Shape();
+          ts.moveTo(-7.1, 0); ts.lineTo(-3.9, 0); ts.lineTo(-5.4, 3.0); ts.lineTo(-6.7, 3.1); ts.closePath();
+          const fin = new THREE.Mesh(new THREE.ExtrudeGeometry(ts, { depth: 0.12, bevelEnabled: false }), skin);
+          fin.rotation.y = -Math.PI / 2; // contour x -> z
+          const piv = new THREE.Group();
+          piv.position.set(sx * 0.72, 0.45, 0);
+          piv.rotation.z = -sx * 0.38;
+          piv.add(fin);
+          g.add(piv);
+        }
+        // entrées d'air sous les extensions
+        for (const sx of [-1, 1]) {
+          const intake = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.85, 3.2), skin);
+          intake.position.set(sx * 1.15, -0.32, 1.0);
+          g.add(intake);
+          const mouth = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.72), black);
+          mouth.position.set(sx * 1.15, -0.32, 2.61);
+          g.add(mouth);
+        }
+        // tuyères + post-combustion
+        for (const sx of [-0.5, 0.5]) {
+          const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.5, 1.3, 16, 1, true), dark);
+          noz.rotation.x = Math.PI / 2;
+          noz.position.set(sx, 0, -7.9);
+          g.add(noz);
+          const glow = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), flat(0xffa24a));
+          glow.rotation.y = Math.PI;
+          glow.position.set(sx, 0, -8.3);
+          g.add(glow);
+        }
+        // verrière + cadre
+        const canopy = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), glass);
+        canopy.scale.set(0.7, 1.15, 2.4);
+        canopy.position.set(0, 0.75, 3.2);
+        g.add(canopy);
+        const bow = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 8, 24, Math.PI), black);
+        bow.scale.set(0.58, 0.92, 1);
+        bow.position.set(0, 0.76, 4.6);
+        g.add(bow);
+        for (const sx of [-1, 1]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 4.6), black);
+          rail.position.set(sx * 0.69, 0.8, 3.2);
+          g.add(rail);
+        }
+        // planche de bord, casquette, viseur tête haute
+        const coaming = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.7), black);
+        coaming.position.set(0, 1.12, 4.25);
+        g.add(coaming);
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.1), dark);
+        panel.position.set(0, 0.88, 3.95);
+        g.add(panel);
+        const hud = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.3), new THREE.MeshBasicMaterial({ color: 0x7fe0a0, transparent: true, opacity: 0.12, side: THREE.DoubleSide }));
+        hud.position.set(0, 1.36, 4.42);
+        hud.rotation.x = -0.35;
+        g.add(hud);
+        // pilote : épaules, casque, visière sombre, appuie-tête
+        const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), suit);
+        torso.scale.set(0.42, 0.36, 0.26);
+        torso.position.set(0, 1.0, 3.05);
+        g.add(torso);
+        const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), helmetM);
+        helmet.position.set(0, 1.5, 3.12);
+        g.add(helmet);
+        const visor = new THREE.Mesh(new THREE.SphereGeometry(0.31, 16, 8, Math.PI * 0.15, Math.PI * 0.7, Math.PI * 0.32, Math.PI * 0.3), flat(0x1a1d24));
+        visor.position.copy(helmet.position);
+        g.add(visor);
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.75, 0.16), dark);
+        seat.position.set(0, 1.05, 2.72);
+        g.add(seat);
+        scene.add(g);
+        return g;
+      }
+      const lead = makeJet();
+      const wing = makeJet();
+
+      // ---------- TRAJECTOIRES (avec bruit) ----------
+      const PASS = 17.9; // passage au-dessus de la caméra du plan 4
+      const S = (t) => SPEED * t + 6 * fbm(t * 0.35, 1); // vitesse qui varie d'environ 3 %
+      function climb(u) { u = Math.max(0, u); return 28 * u * u + 22 * u * u * u; } // ressource : le facteur de charge monte
+      const LEAD = { back: 0, backN: 0, lat: 0, latN: 3, alt: 28, altN: 3, seed: 100, pull: 18.15 };
+      const WING = { back: 16, backN: 3, lat: 15, latN: 2.5, alt: 33, altN: 2.2, seed: 200, pull: 18.4 };
+      function posAt(t, J) {
+        const s = S(t) - J.back - J.backN * fbm(t * 0.3, J.seed);
+        const tang = v3(cx(s + 1) - cx(s - 1), 0, -2).normalize();
+        const right = v3(-tang.z, 0, tang.x);
+        const lat = J.lat + J.latN * fbm(t * 0.45, J.seed + 1);
+        const alt = J.alt + J.altN * fbm(t * 0.5, J.seed + 2) + climb(t - J.pull);
+        return v3(cx(s), alt, -s).addScaledVector(right, lat);
+      }
+      function bankAt(t, J) {
+        const s = S(t) - J.back;
+        const raw = cxD2(s + 45) * SPEED * SPEED / 9.81 * 0.9; // anticipe le virage
+        const b = 1.2 * Math.tanh(raw / 1.2) + 0.08 * fbm(t * 1.1, J.seed + 3);
+        return b * (1 - 0.9 * smooth((t - 16.9) / 0.7)); // ailes presque à plat au passage
+      }
+      function jetFrame(t, J) {
+        const p = posAt(t, J);
+        const fwd = posAt(t + 0.02, J).sub(posAt(t - 0.02, J)).normalize();
+        return { p, fwd, bank: bankAt(t, J) };
+      }
+      function place(obj, f) {
+        obj.position.copy(f.p);
+        obj.up.set(0, 1, 0);
+        obj.lookAt(f.p.clone().add(f.fwd));
+        obj.rotateZ(f.bank);
+      }
+      // moyenne amortie dans le passé : la caméra « court après » sa cible
+      function lagged(f, t, tau) {
+        const n = 14, dt = (tau * 3) / n;
+        const acc = v3(0, 0, 0);
+        let ws = 0;
+        for (let k = 0; k <= n; k++) { const w = Math.exp(-k * dt / tau); acc.addScaledVector(f(t - k * dt), w); ws += w; }
+        return acc.multiplyScalar(1 / ws);
+      }
+      const mid = (t, k) => posAt(t, LEAD).lerp(posAt(t, WING), k);
+      const shake = (t, amp, f, sd) => v3(fbm(t * f, sd), fbm(t * f, sd + 1), fbm(t * f, sd + 2)).multiplyScalar(amp);
+
+      function aim(pos, look, roll = 0, fov = 40, up = v3(0, 1, 0), rx = 0, ry = 0) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+        camera.position.copy(pos);
+        camera.up.copy(up);
+        camera.lookAt(look);
+        camera.rotateZ(roll);
+        camera.rotateX(rx);
+        camera.rotateY(ry);
+      }
+
+      // PLAN 1 (0-5 s) : hélico au-dessus du canyon, longue focale, cadreur un peu en retard
+      function shot1(t) {
+        const sc = 900;
+        const pos = v3(cx(sc) + 25 + t * 4, 210 + t * 0.6, -sc - 40 + t * 6).add(shake(t, 1.6, 0.4, 300)).add(shake(t, 0.25, 3, 310));
+        const look = lagged((u) => mid(u, 0.5), t, 0.15);
+        const fov = lerp(9, 23, smooth(t / 5)) + 0.5 * fbm(t * 0.6, 320);
+        aim(pos, look, 0.01 * fbm(t * 0.5, 330), fov, v3(0, 1, 0), 0.0025 * fbm(t * 4, 340), 0.003 * fbm(t * 4, 350));
+      }
+      // PLAN 2 (5-10 s) : poursuite. La caméra suit la même route, en retard, avec un ressort : le jet dérive dans le cadre
+      function shot2(t) {
+        const ideal = (u) => {
+          const L = jetFrame(u - 0.2, LEAD);
+          const right = v3(-L.fwd.z, 0, L.fwd.x).normalize();
+          return L.p.add(v3(0, 9, 0)).addScaledVector(right, -5);
+        };
+        const turb = 0.5 + 0.5 * fbm(t * 0.8, 400); // turbulence qui va et vient
+        const pos = lagged(ideal, t, 0.15).add(shake(t, 0.25 + 0.5 * turb, 7, 410));
+        const look = lagged((u) => { const L = jetFrame(u, LEAD); return mid(u, 0.45).addScaledVector(L.fwd, 25); }, t, 0.1);
+        const roll = 0.42 * bankAt(t - 0.3, LEAD);
+        aim(pos, look, roll, 44, v3(0, 1, 0), 0.006 * turb * fbm(t * 9, 420), 0.006 * turb * fbm(t * 9, 430));
+      }
+      // PLAN 3 (10-15 s) : cockpit, par-dessus l'épaule droite du pilote, regard vers l'avant ; l'horizon bascule avec le jet
+      function shot3(t) {
+        const pos = lead.localToWorld(v3(0.5, 2.05, 1.6));
+        const look = lead.localToWorld(v3(0.2, 1.7, 40));
+        const up = v3(0, 1, 0).applyQuaternion(lead.quaternion);
+        aim(pos, look, 0, 62, up, 0.004 * fbm(t * 14, 500) + 0.01 * fbm(t * 0.7, 510), 0.004 * fbm(t * 14, 520));
+      }
+      // PLAN 4 (15-20 s) : caméra au sol près de la paroi gauche. Les jets passent sur le côté, la caméra panoramique avec eux.
+      function shot4(t) {
+        const sc = S(PASS);
+        const jolt = t > PASS ? Math.exp(-(t - PASS) * 3) : 0;
+        const pos = v3(cx(sc) - halfW(sc) + 9, 1.8, -sc).add(shake(t, 0.03 + jolt * 0.5, 12, 600));
+        let look = lagged((u) => mid(u, 0.35), t, 0.07);
+        // limite l'inclinaison vers le haut : jamais de bascule au zénith
+        const d = look.clone().sub(pos);
+        const horiz = Math.hypot(d.x, d.z);
+        const maxEl = 1.05;
+        if (Math.atan2(d.y, horiz) > maxEl) look = pos.clone().add(v3(d.x, Math.tan(maxEl) * horiz, d.z));
+        aim(pos, look, 0, lerp(42, 52, smooth((t - 15) / 3)), v3(0, 1, 0), 0.004 * fbm(t * 6, 610), 0.004 * fbm(t * 6, 620));
+      }
+
+      // ---------- VERSION PROFONDEUR (option) ----------
+      if (DEPTH) {
+        scene.fog = null;
+        scene.background = new THREE.Color(0x000000);
+        scene.overrideMaterial = new THREE.ShaderMaterial({
+          side: THREE.DoubleSide,
+          vertexShader: "varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }",
+          fragmentShader: "varying float vD; void main(){ float g = 1.0 - clamp(log(max(vD,0.5))/log(1800.0), 0.0, 1.0); gl_FragColor = vec4(vec3(g),1.0); }",
+        });
+        renderer.toneMapping = THREE.NoToneMapping;
+      }
+
+      function renderAt(t) {
+        place(lead, jetFrame(t, LEAD));
+        place(wing, jetFrame(t, WING));
+        lead.updateMatrixWorld(true);
+        if (t < CUTS[0]) shot1(t);
+        else if (t < CUTS[1]) shot2(t);
+        else if (t < CUTS[2]) shot3(t);
+        else shot4(t);
+        renderer.render(scene, camera);
+      }
+
+      window.__render = renderAt;
+      window.addEventListener("hf-seek", (e) => renderAt(e.detail.time));
+      renderAt(window.__hfThreeTime || 0);
+    </script>
+  </body>
+</html>

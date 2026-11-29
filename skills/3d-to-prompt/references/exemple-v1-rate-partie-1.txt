@@ -1,0 +1,32 @@
+— REFERENCE DEFINITIONS —
+@video1: 10-second 3D previs animation. PRIMARY REFERENCE for the entire generated video: exact shot order, the single cut at 5 s, framing, camera placement and movement, the two jets' flight paths through the canyon, their speed, spacing and banking, and overall rhythm. Mapping: the two 3D jet placeholders become two identical real fighter jets of @image1; the 3D canyon becomes the real desert canyon of @image3.
+@image1: Object reference for the jets. Use for the grey twin-tail fighter shape, matte grey paint, canopy, wings and engine nozzles only. No markings, no insignia, no numbers, no text anywhere on the aircraft.
+@image2: Character reference for the pilot (barely visible in this part, inside the lead jet's canopy). Use for the white helmet and dark visor only.
+@image3: Environment reference for the canyon. Use for the red and orange sandstone walls, horizontal rock strata, dry canyon floor and rim only.
+
+REFERENCE PRIORITY: @video1 controls WHEN, WHERE and HOW everything happens. The image references control WHAT the jets, the pilot and the canyon look like. If composition conflicts, preserve @video1. If design or material conflicts, preserve the assigned image reference.
+
+— TECHNICAL BLOCK —
+FORMAT: 16:9, 10 seconds, 1080p, live-action aerial footage.
+SCENE RECONSTRUCTION: Replace every 3D placeholder with its real counterpart while keeping exact positions, scale, orientation, flight paths and timing from @video1. Nothing may look computer-generated: no game-engine rock, no toy-like aircraft.
+LOCATION: A real narrow desert canyon in the American Southwest, deep and winding, rebuilt around the locked layout of @video1, matching @image3.
+LIGHTING: Harsh midday desert sun, hard shadows from one canyon wall across the floor, bright sky, heat shimmer above the rock.
+MATERIALS AND COLOR: Real weathered sandstone, dust, sparse dry brush. Real matte grey aircraft paint with subtle panel lines, sun glints on the canopy, faint heat distortion behind the engine nozzles.
+OPTICS: Match the perspective, camera height and lens of @video1. Real cinema camera look, natural motion blur, fine film grain. Jets stay centred in frame, never cut by the frame edges.
+MOTION AND EDITING LOCK: Match the cut at 5 s, every camera move and the jets' speed exactly. Source timing is authoritative.
+
+— PROMPT —
+0:00–0:05 — SHOT 1 — high helicopter view above the canyon rim, slow zoom out as in @video1
+Looking down into the deep canyon, two grey jets of @image1 fly very low along the canyon floor in tight formation, following the winding walls exactly as in @video1. As the lens zooms out the full canyon is revealed. Their shadows race across the sunlit rock. Both jets stay near the centre of the frame.
+
+0:05–0:10 — SHOT 2 — chase camera behind and slightly left of the lead jet, as in @video1
+Close behind the lead jet, rock walls rushing past on both sides at extreme speed, the wingman flying alongside exactly as in @video1. Real camera shake from turbulence, heat shimmer from the nozzles, dust kicked up from the canyon floor. The lead jet stays centred.
+
+PERFORMANCE AND PHYSICS:
+Real aircraft physics: smooth banking into turns, wings level out of turns, consistent speed, no sudden jumps. Both jets keep one identical design and scale.
+
+OUTPUT:
+10 seconds, 16:9, 1080p, photoreal live-action. Preserve @video1's two shots, cut, framing, camera behavior and flight paths.
+
+FINAL CONTINUITY LOCK:
+Same two unmarked grey jets in both shots. Same red canyon, same sun direction and shadows across the cut. @video1 is the final authority for motion and editing.

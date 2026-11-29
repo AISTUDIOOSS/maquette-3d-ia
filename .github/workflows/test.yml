@@ -1,0 +1,24 @@
+name: test installation
+on: [push, workflow_dispatch]
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installation
+        run: bash install.sh
+      - name: Rendu de la scène modèle
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          cp -R "$HOME/.claude/skills/maquette-3d/assets/scene-modele" "$RUNNER_TEMP/mon projet"
+          cd "$RUNNER_TEMP/mon projet"
+          npx --yes hyperframes@0.8.114 render -o previz.mp4 --fps 10 -q draft .
+          bash "$HOME/.claude/skills/maquette-3d/scripts/couper-en-deux.sh" previz.mp4
+          ls -la *.mp4
